@@ -9,7 +9,10 @@ function sched(){
   if(!PB.on) return; const tr=PB.tr;
   // the voice reads each line when the audio clock reaches it, so if the phone pauses the beat the words wait for it
   const pl=PB.plan;
-  if(pl&&pl.vbufs){ while(pl.vIdx<pl.words.length&&pl.words[pl.vIdx].t<AC.currentTime+.15){ const k=pl.vIdx++, b=pl.vbufs[k]; if(b&&pl.words[k].t>AC.currentTime-.05) playVoiceBuf(b,pl.words[k].t,pl.voice); } }
+  if(pl&&pl.vbufs){ while(pl.vIdx<pl.words.length&&pl.words[pl.vIdx].t<AC.currentTime+.15){ const k=pl.vIdx++, b=pl.vbufs[k]; if(b&&pl.words[k].t>AC.currentTime-.05){ const t=pl.words[k].t; playVoiceBuf(b,t,pl.voice);
+      if(b.offs){ const ln=pl.lines[pl.words[k].li]; b.offs.forEach((o,i)=>{ const w=pl.words[k+i]; if(w&&w.li===pl.words[k].li){ w.t=t+o/b.rate; ln.wt[i]=w.t; } });
+        // the tune follows the voice too
+        b.offs.forEach((o,i)=>{ const n=pl.notes[k+i]; if(!n) return; const nt=i<b.offs.length-1?t+b.offs[i+1]/b.rate:t+b.buf.duration/b.rate; n.t=t+o/b.rate; n.d=Math.max(.08,(nt-n.t)*.9); }); } } } }
   else if(pl&&pl.voice&&pl.voice!=='me'){ while(pl.spk<pl.lines.length&&AC.currentTime>=pl.lines[pl.spk].t-.12){ const ln=pl.lines[pl.spk++];
       if(AC.currentTime>ln.t+ln.dur*.6) continue; const v=pl.voice, need=ln.words.length/(ln.dur*.9);
       speak(ln.words.join(' '),v==='sing'?clamp(need/2.4,.6,1.5):clamp(need/2.6,.75,1.8),v==='robot'?.2:v==='sing'?1.35:1); } }
@@ -112,27 +115,29 @@ function singer(){ return SINGERS.find(x=>x.id===S.singer)||SINGERS[0]; }
 function voiceOpts(v,m,ch){ ch=ch||singer(); const o={variant:ch.variant,amplitude:ch.id==='whisper'?190:150};
   if(v==='sing') return Object.assign(o,{pitch:clamp(ch.pitch-45+Math.round((m-52)*3.2),0,99),speed:135});
   if(v==='robot') return Object.assign(o,{pitch:clamp(ch.pitch-20,0,99),speed:165}); return Object.assign(o,{pitch:ch.pitch,speed:180}); }
-/* one eSpeak call per line, with gaps between words; the line is then cut at the gaps into one clip per word.
-   Sing mode bends each word's clip up or down to the tune. If the cut doesn't find every word, the whole line plays as one clip. */
+/* one eSpeak call per line, said as one smooth phrase and fitted to the line's bars.
+   Tiny gaps between words let the game find where each word starts, so the words still light up as they are said. */
 const clean=w=>String(w).replace(/[^a-z0-9' -]/gi,'')||'la';
-function cutWords(b,gap){ const d=b.getChannelData(0), sr=b.sampleRate, win=Math.round(sr*.01), en=[];
+function wordStarts(b,gap){ const d=b.getChannelData(0), sr=b.sampleRate, win=Math.round(sr*.01), en=[];
   for(let i=0;i<d.length;i+=win){ let m=0; const e=Math.min(d.length,i+win); for(let j=i;j<e;j++){ const x=d[j]<0?-d[j]:d[j]; if(x>m) m=x; } en.push(m>.02); }
-  const segs=[]; let st=-1, q=0; for(let k=0;k<en.length;k++){ if(en[k]){ if(st<0) st=k; q=0; } else if(st>=0){ q++; if(q>=gap){ segs.push([st,k-q+1]); st=-1; q=0; } } } if(st>=0) segs.push([st,en.length]);
-  return segs.map(([x,y])=>{ const a=Math.max(0,x*win-60), z=Math.min(d.length,y*win+220), out=AC.createBuffer(1,z-a,sr); out.getChannelData(0).set(d.subarray(a,z)); return out; }); }
-async function lineClips(words,v,ch,slots,notes,lineDur){ const o=voiceOpts(v,60,ch); const text=words.map(clean).join(' ');
-  const key=[text.toLowerCase(),v,ch.id,slots.map(x=>Math.round(x*20)).join(','),notes.join(',')].join('|'); if(TTS.cache.has(key)) return TTS.cache.get(key);
-  const ref=notes.reduce((a,b)=>a+b,0)/notes.length;
-  const build=async speed=>{ const raw=await decode(await synth(text,Object.assign({},o,{speed,wordgap:16,rawdata:'arraybuffer'}))); let parts=[]; for(const gap of [9,7,12,5,15,4]){ parts=cutWords(raw,gap); if(parts.length===words.length) break; }
-    if(parts.length!==words.length){ const whole=trimBuf(raw), room=lineDur*.95, pl=whole.duration/ch.rate; return {whole:{buf:whole,rate:ch.rate*(pl>room?Math.min(1.6,pl/room):1)},worst:pl/room}; }
-    let worst=0; const clips=parts.map((buf,i)=>{ const bend=v==='sing'?clamp(Math.pow(2,(notes[i]-ref)/12),.8,1.3):1, r=ch.rate*bend, room=slots[i]*(v==='sing'?1:.92), pl=buf.duration/r; worst=Math.max(worst,pl/room);
-      return {buf,rate:r*(pl>room?Math.min(1.5,pl/room):1)}; }); return {clips,worst}; };
-  let res=await build(o.speed); if(res.worst>1.5&&o.speed<360) res=await build(Math.min(370,Math.round(o.speed*res.worst/1.3)));
-  const out=res.clips||[res.whole,...words.slice(1).map(()=>null)]; TTS.cache.set(key,out); while(TTS.cache.size>150) TTS.cache.delete(TTS.cache.keys().next().value); return out; }
+  const st=[]; let on=false, q=gap; for(let k=0;k<en.length;k++){ if(en[k]){ if(!on&&q>=gap) st.push(k*win/sr); on=true; q=0; } else { q++; if(q>=gap) on=false; } } return st; }
+async function lineClips(words,v,ch,slots,notes,lineDur){ const mean=notes.reduce((a,b)=>a+b,0)/notes.length, o=voiceOpts(v,mean,ch), text=words.map(clean).join(' ');
+  const key=[text.toLowerCase(),v,ch.id,o.pitch,Math.round(lineDur*20)].join('|'); if(TTS.cache.has(key)) return TTS.cache.get(key);
+  const target=lineDur*(v==='sing'?.92:.86);
+  const mk=async speed=>trimBuf(await decode(await synth(text,Object.assign({},o,{speed,wordgap:5,rawdata:'arraybuffer'}))));
+  let speed=o.speed, b=await mk(speed), pl=b.duration/ch.rate;
+  if(pl>target&&speed<370){ speed=Math.min(370,Math.round(speed*pl/target)); b=await mk(speed); }
+  else if(pl<target*.5&&speed>135){ speed=Math.max(130,Math.round(speed*pl/(target*.6))); b=await mk(speed); }
+  pl=b.duration/ch.rate; const rate=ch.rate*(pl>target?Math.min(1.35,pl/target):1);
+  let offs=null; for(const gap of [5,4,6,3,7]){ const st=wordStarts(b,gap); if(st.length===words.length){ offs=st.map((x,i)=>i?x:0); break; } }
+  if(!offs){ // couldn't hear every gap: spread the start times by word length instead
+    const wts=words.map(w=>clean(w).length+2), sum=wts.reduce((a,b)=>a+b,0); let acc=0; offs=wts.map(x=>{ const o=acc/sum*b.duration; acc+=x; return o; }); }
+  const out=[{buf:b,rate,offs},...words.slice(1).map(()=>null)]; TTS.cache.set(key,out); while(TTS.cache.size>150) TTS.cache.delete(TTS.cache.keys().next().value); return out; }
 /* say a short line right now, to hear a singer */
 async function previewSinger(){ if(!audio()||!(await loadTTS())) { toast('The voice could not load'); return; } await readyAudio(false);
   const sg=song(); const first=sg&&sg.parts.flatMap(p=>p.lines).find(l=>l.length); const words=(first?first.slice(0,6):['let\'s','sing','a','song']);
   const v=S.voice==='me'?'rap':S.voice, sd=.36, clips=await lineClips(words,v,singer(),words.map(()=>sd),words.map((_,i)=>[64,67,69,67,64,62][i%6]),sd*words.length);
-  let t=AC.currentTime+.06; clips.forEach(c=>{ if(c) playVoiceBuf(c,t,v); t+=sd; }); }
+  if(clips[0]) playVoiceBuf(clips[0],AC.currentTime+.06,v); }
 /* makes the clips for the song, one call per line. It waits only for the first lines, then keeps making the rest
    while the song plays (always well ahead of the singing). Returns null if the voice can't load (then the phone's voice is used). */
 async function prepVoice(sg,v){ if(v==='me') return null; if(!(await loadTTS())) return null; const plan=buildPlan(sg,0), out=new Array(plan.words.length).fill(null), ch=singer(), job=++TTS.job;
