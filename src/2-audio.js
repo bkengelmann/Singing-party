@@ -9,7 +9,8 @@ function audio(){
     analyser=AC.createAnalyser(); analyser.fftSize=128; analyser.smoothingTimeConstant=.75; beatBus.connect(analyser);
     noiseBuf=AC.createBuffer(1,AC.sampleRate*2,AC.sampleRate); const d=noiseBuf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
     distCurve=new Float32Array(1024); for(let i=0;i<1024;i++){ const x=i/512-1; distCurve[i]=Math.tanh(x*6); }
-    try{ if(navigator.audioSession) navigator.audioSession.type='playback'; }catch(e){}
+    /* if iPhone pauses the sound (for example when the voice talks), start it again */
+    AC.onstatechange=()=>{ if((PB.on||PB.plan||REC.on)&&AC.state!=='running'&&AC.state!=='closed') AC.resume().catch(()=>{}); };
   }
   if(AC.state==='suspended') AC.resume();
   return AC;

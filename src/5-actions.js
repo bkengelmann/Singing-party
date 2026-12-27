@@ -8,6 +8,7 @@ function titleModal(cur,act){ const picks=[...SONG_NAMES].sort(()=>Math.random()
 function partMenuHtml(sg){ const labels=orderLabels(sg), p=curPart(sg), many=sg.order.length>1;
   return `<h2>${labels[ed.sel]}</h2>
     <div class="grid two"><button class="btn" data-act="movePart" data-v="-1" ${ed.sel>0?'':'disabled'}>${ICONS.back}Move left</button><button class="btn" data-act="movePart" data-v="1" ${ed.sel<sg.order.length-1?'':'disabled'}>Move right <span style="transform:scaleX(-1);display:flex">${ICONS.back}</span></button></div>
+    <button class="btn teal" data-act="editText">Edit as text</button>
     <button class="btn" data-act="clearPart">Clear the words</button>
     <button class="btn go" data-act="removePart" ${many?'':'disabled'}>Remove this part</button>
     ${p.type==='chorus'?'<p class="hint">The chorus repeats. Change it once and every chorus changes.</p>':''}
@@ -60,7 +61,19 @@ const ACT={
   newLine(){ const sg=song(), p=curPart(sg), L=curLine(p); if(!L.length&&ed.line===p.lines.length-1){ SFX.tap(); return; } p.lines.splice(ed.line+1,0,[]); ed.line++; ed.rhyme=null; touch(sg); SFX.tap(); render(); },
   wordPop(el,d,ev){ ev.stopPropagation(); const li=+d.l, wi=+d.w; ed.line=li; const sg=song(), w=curPart(sg).lines[li][wi]; ed.pop={li,wi};
     modal(`<h2>"${esc(w)}"</h2><div class="grid two"><button class="btn" data-act="wordMove" data-v="-1">${ICONS.back}Move</button><button class="btn" data-act="wordMove" data-v="1">Move <span style="transform:scaleX(-1);display:flex">${ICONS.back}</span></button></div>
-      <button class="btn sun" data-act="wordRhyme">Find rhymes for it</button><button class="btn go" data-act="wordDel">Remove it</button><button class="btn" data-act="closeModal">Close</button>`); },
+      <div class="grid two"><button class="btn" data-act="wordSplit" ${wi>0?'':'disabled'}>New line from here</button><button class="btn" data-act="lineJoin" ${li>0?'':'disabled'}>Join to line above</button></div>
+      <div class="grid two"><button class="btn sun" data-act="wordRhyme">Find rhymes</button><button class="btn teal" data-act="editText">Edit as text</button></div>
+      <div class="grid two"><button class="btn go" data-act="wordDel">Remove word</button><button class="btn" data-act="closeModal">Close</button></div>`); },
+  wordSplit(){ const sg=song(), p=curPart(sg), {li,wi}=ed.pop, L=p.lines[li]; if(!L||wi<1) return; const rest=L.splice(wi); p.lines.splice(li+1,0,rest); ed.line=li+1; ed.rhyme=null; touch(sg); closeModal(); SFX.pop(); render(); },
+  lineJoin(){ const sg=song(), p=curPart(sg), {li}=ed.pop; if(li<1) return; p.lines[li-1].push(...p.lines[li]); p.lines.splice(li,1); ed.line=li-1; ed.rhyme=null; touch(sg); closeModal(); SFX.pop(); render(); },
+  editText(){ const sg=song(), p=curPart(sg), labels=orderLabels(sg);
+    modal(`<h2>Edit ${esc(labels[ed.sel])}</h2><p class="hint">One line per row. Tap <b>return</b> to start a new line.</p>
+      <textarea id="partText" rows="9" autocapitalize="none" spellcheck="true">${esc(p.lines.filter(l=>l.length).map(l=>l.join(' ')).join('\n'))}</textarea>
+      <button class="btn big go" data-act="saveText">Save</button><button class="btn" data-act="closeModal">Cancel</button>`);
+    setTimeout(()=>{ const t=$('#partText'); if(t){ t.focus(); t.setSelectionRange(t.value.length,t.value.length); } },60); },
+  saveText(){ const sg=song(), p=curPart(sg), t=$('#partText'); if(!t) return;
+    const lines=t.value.split(/\r?\n/).map(r=>r.trim().split(/\s+/).filter(Boolean).map(w=>w.slice(0,24))).filter(l=>l.length);
+    p.lines=lines.length?lines:[[]]; ed.line=p.lines.length-1; ed.rhyme=null; touch(sg); closeModal(); SFX.chime(); render(); if(lines.length) award('type'); },
   wordMove(el,d){ const sg=song(), L=curPart(sg).lines[ed.pop.li], i=ed.pop.wi, j=i+(+d.v); if(j<0||j>=L.length) return; [L[i],L[j]]=[L[j],L[i]]; ed.pop.wi=j; touch(sg); render(); SFX.tap(); },
   wordDel(){ const sg=song(), L=curPart(sg).lines[ed.pop.li]; L.splice(ed.pop.wi,1); touch(sg); closeModal(); render(); },
   wordRhyme(){ const sg=song(); ed.rhyme=curPart(sg).lines[ed.pop.li][ed.pop.wi]; ed.tab='Rhymes'; closeModal(); render(); },
@@ -73,10 +86,10 @@ const ACT={
   guide(){ S.guide=!S.guide; save(); render(); },
   cam(){ S.cam=!S.cam; save(); render(); toast(S.cam?'Your face goes in the video':'No camera in the video'); },
   async listen(){ const sg=song(); if(PB.on||PB.plan){ stopAll(); render(); return; } if(!lineCount(sg)){ toast('Tap some words first'); return; }
-    const b=$('#listenBtn'); if(b) b.disabled=true; await readyAudio(); if(screen!=='write') return;
+    const b=$('#listenBtn'); if(b) b.disabled=true; await readyAudio(true); if(screen!=='write') return;
     playSong(sg,{voice:S.voice==='me'?'rap':S.voice,onEnd:()=>{ SFX.chime(); render(); }}); render(); },
   async playSong(){ const sg=song(); if(PB.on||PB.plan){ stopAll(); playQueue=[]; render(); return; }
-    await readyAudio(); if(screen!=='sing') return;
+    await readyAudio(S.voice!=='me'); if(screen!=='sing') return;
     playSong(sg,{onEnd:()=>{ SFX.fanfare(); confetti(120); if(!sg.sung){ sg.sung=true; touch(sg); addStars(1,'Song sung!'); } award('sing'); render(); if(playQueue.length) playNextInQueue(); }}); render(); },
   recStart(){ startRecording(); },
   recStop(){ stopRecording(); },

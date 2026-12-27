@@ -1,7 +1,7 @@
 'use strict';
-/* Singing Party v1.1.0 — standalone song writing game.
+/* Singing Party v1.2.0 — standalone song writing game.
    Files: index.html (look), app.js (built from src/*.js by build.sh). */
-const VERSION='1.1.0';
+const VERSION='1.2.0';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Math.random().toString(36).slice(2,8)+Date.now().toString(36).slice(-5);
@@ -125,7 +125,8 @@ function audio(){
     analyser=AC.createAnalyser(); analyser.fftSize=128; analyser.smoothingTimeConstant=.75; beatBus.connect(analyser);
     noiseBuf=AC.createBuffer(1,AC.sampleRate*2,AC.sampleRate); const d=noiseBuf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
     distCurve=new Float32Array(1024); for(let i=0;i<1024;i++){ const x=i/512-1; distCurve[i]=Math.tanh(x*6); }
-    try{ if(navigator.audioSession) navigator.audioSession.type='playback'; }catch(e){}
+    /* if iPhone pauses the sound (for example when the voice talks), start it again */
+    AC.onstatechange=()=>{ if((PB.on||PB.plan||REC.on)&&AC.state!=='running'&&AC.state!=='closed') AC.resume().catch(()=>{}); };
   }
   if(AC.state==='suspended') AC.resume();
   return AC;
@@ -245,6 +246,10 @@ function stopAll(){ PB.on=false; clearInterval(PB.timer); PB.timer=null; PB.time
 function startLoop(id,tempo){ if(!audio()) return; stopAll(); PB.tr=BEATS[id]; PB.tempo=tempo||1; PB.step=0; PB.bar=0; PB.next=AC.currentTime+.08; PB.on=true; PB.timer=setInterval(sched,25); sched(); }
 function sched(){
   if(!PB.on) return; const tr=PB.tr;
+  // the voice reads each line when the audio clock reaches it, so if the phone pauses the beat the words wait for it
+  const pl=PB.plan; if(pl&&pl.voice&&pl.voice!=='me'){ while(pl.spk<pl.lines.length&&AC.currentTime>=pl.lines[pl.spk].t-.12){ const ln=pl.lines[pl.spk++];
+      if(AC.currentTime>ln.t+ln.dur*.6) continue; const v=pl.voice, need=ln.words.length/(ln.dur*.9);
+      speak(ln.words.join(' '),v==='sing'?clamp(need/2.4,.6,1.5):clamp(need/2.6,.75,1.8),v==='robot'?.2:v==='sing'?1.35:1); } }
   while(PB.next<AC.currentTime+.15){
     const sd=stepDur(tr,PB.tempo);
     if(PB.plan&&PB.bar>=PB.plan.totalBars){ // song is over: one last hit, then stop
@@ -296,12 +301,12 @@ function pickVoice(){ if(voicePick!==null) return voicePick; try{ const vs=speec
   voicePick=vs.find(v=>/en-US/i.test(v.lang)&&/Samantha|Aaron|Nicky|Google US/i.test(v.name))||vs.find(v=>/^en[-_]US/i.test(v.lang))||vs.find(v=>/^en/i.test(v.lang))||vs[0]; }catch(e){ voicePick=null; } return voicePick; }
 try{ speechSynthesis.onvoiceschanged=()=>{ voicePick=null; pickVoice(); }; }catch(e){}
 function speak(text,rate,pitch){ if(!S.sound||!window.speechSynthesis) return;
-  const say=()=>{ try{ const u=new SpeechSynthesisUtterance(text); const vp=pickVoice(); if(vp) u.voice=vp; u.lang=(vp&&vp.lang)||'en-US'; u.rate=rate||1; u.pitch=pitch||1; u.volume=1; speechSynthesis.speak(u); }catch(e){} };
+  const say=()=>{ try{ const u=new SpeechSynthesisUtterance(text); const vp=pickVoice(); if(vp) u.voice=vp; u.lang=(vp&&vp.lang)||'en-US'; u.rate=rate||1; u.pitch=pitch||1; u.volume=1; const wake=()=>{ if(AC&&AC.state!=='running'&&AC.state!=='closed') AC.resume().catch(()=>{}); }; u.onstart=wake; u.onend=wake; speechSynthesis.speak(u); }catch(e){} };
   try{ if(speechSynthesis.speaking||speechSynthesis.pending){ speechSynthesis.cancel(); setTimeout(say,60); } else say(); }catch(e){} }
 /* iPhone only lets a page talk after it has spoken once inside a tap, so every Play/Listen tap says a silent word first */
 function unlockSpeech(){ if(!window.speechSynthesis) return; try{ speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance('ready'); u.volume=0; u.rate=2; const vp=pickVoice(); if(vp) u.voice=vp; speechSynthesis.speak(u); if(speechSynthesis.paused) speechSynthesis.resume(); }catch(e){} }
 /* call at the start of a tap: wakes speech, then waits for the audio clock to really be running */
-async function readyAudio(){ if(!audio()) return false; unlockSpeech(); try{ if(navigator.audioSession&&!REC.on) navigator.audioSession.type='playback'; }catch(e){}
+async function readyAudio(withVoice){ if(!audio()) return false; if(withVoice) unlockSpeech(); try{ if(navigator.audioSession&&!REC.on) navigator.audioSession.type=withVoice?'ambient':'playback'; }catch(e){}
   if(AC.state!=='running'){ try{ await AC.resume(); }catch(e){} } for(let i=0;i<20&&AC.state!=='running';i++) await new Promise(r=>setTimeout(r,25)); return true; }
 function sayShort(text){ speak(text,1,1.15); }
 
@@ -309,9 +314,7 @@ function playSong(sg,opts){ opts=opts||{}; if(!audio()) return null; stopAll();
   const tr=BEATS[sg.beat]||BEATS.hiphop; const t0=AC.currentTime+.25; const plan=buildPlan(sg,t0);
   PB.tr=tr; PB.tempo=sg.tempo; PB.step=0; PB.bar=0; PB.next=t0; PB.plan=plan; PB.leadIdx=0; PB.on=true; PB.onEnd=opts.onEnd||null;
   const v=opts.voice||S.voice;
-  if(v!=='me') plan.lines.forEach(ln=>{ const txt=ln.words.join(' '); const need=ln.words.length/(ln.dur*.9);
-    const rate=v==='sing'?clamp(need/2.4,.6,1.5):clamp(need/2.6,.75,1.8); const pitch=v==='robot'?.2:v==='sing'?1.35:1;
-    const delay=(ln.t-AC.currentTime)*1000-150; PB.timeouts.push(setTimeout(()=>{ if(PB.plan===plan) speak(txt,rate,pitch); },Math.max(0,delay))); });
+  plan.voice=v; plan.spk=0;
   PB.timer=setInterval(sched,25); sched(); return plan; }
 
 /* ---------- karaoke screen (also the picture in the saved video) ---------- */
@@ -383,7 +386,7 @@ async function startRecording(){
   if(!audio()) return; stopAll();
   try{ if(navigator.audioSession) navigator.audioSession.type='play-and-record'; }catch(e){}
   let stream; try{ stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:false,autoGainControl:true},video:S.cam?{facingMode:'user',width:{ideal:640},height:{ideal:640}}:false}); }
-  catch(e){ try{ if(navigator.audioSession) navigator.audioSession.type='playback'; }catch(_){} modal(`<h2>Microphone is off</h2><p>To record, allow the microphone${S.cam?' and camera':''}. On iPhone: Settings, Safari, Microphone, Allow.</p><button class="btn go" data-act="closeModal">OK</button>`); return; }
+  catch(e){ try{ if(navigator.audioSession) navigator.audioSession.type='auto'; }catch(_){} modal(`<h2>Microphone is off</h2><p>To record, allow the microphone${S.cam?' and camera':''}. On iPhone: Settings, Safari, Microphone, Allow.</p><button class="btn go" data-act="closeModal">OK</button>`); return; }
   if(AC.state!=='running') await AC.resume();
   REC.stream=stream; if(!recDest){ recDest=AC.createMediaStreamDestination(); REC.mix=AC.createDynamicsCompressor(); REC.mix.threshold.value=-10; REC.mix.ratio.value=6; REC.mix.connect(recDest); beatBus.connect(REC.mix); }
   REC.mic=AC.createMediaStreamSource(stream); REC.micGain=AC.createGain(); REC.micGain.gain.value=1.2; REC.mic.connect(REC.micGain); REC.micGain.connect(REC.mix); REC.micGain.connect(analyser);
@@ -400,7 +403,7 @@ function stopRecording(){ if(!REC.on) return; REC.on=false; if(PB.prevVoice){ S.
   setTimeout(()=>{ try{ if(REC.rec&&REC.rec.state!=='inactive') REC.rec.stop(); else finishRecording(); }catch(e){ finishRecording(); } },300); }
 async function finishRecording(){
   if(REC.stream){ REC.stream.getTracks().forEach(t=>t.stop()); REC.stream=null; } try{ REC.mic&&REC.mic.disconnect(); REC.micGain&&REC.micGain.disconnect(); }catch(e){}
-  KV.video=null; KV.tall=false; try{ if(navigator.audioSession) navigator.audioSession.type='playback'; }catch(e){}
+  KV.video=null; KV.tall=false; try{ if(navigator.audioSession) navigator.audioSession.type='auto'; }catch(e){}
   const chunks=REC.chunks; REC.chunks=[]; const type=(REC.rec&&REC.rec.mimeType)||(chunks[0]&&chunks[0].type)||'video/mp4'; REC.rec=null;
   render(); if(!chunks.length){ toast('Nothing was recorded'); return; }
   const blob=new Blob(chunks,{type}); const sg=song(); const vid={id:uid(),songId:sg?sg.id:null,title:sg?sg.title:'My song',created:Date.now(),type,blob};
@@ -620,6 +623,7 @@ function titleModal(cur,act){ const picks=[...SONG_NAMES].sort(()=>Math.random()
 function partMenuHtml(sg){ const labels=orderLabels(sg), p=curPart(sg), many=sg.order.length>1;
   return `<h2>${labels[ed.sel]}</h2>
     <div class="grid two"><button class="btn" data-act="movePart" data-v="-1" ${ed.sel>0?'':'disabled'}>${ICONS.back}Move left</button><button class="btn" data-act="movePart" data-v="1" ${ed.sel<sg.order.length-1?'':'disabled'}>Move right <span style="transform:scaleX(-1);display:flex">${ICONS.back}</span></button></div>
+    <button class="btn teal" data-act="editText">Edit as text</button>
     <button class="btn" data-act="clearPart">Clear the words</button>
     <button class="btn go" data-act="removePart" ${many?'':'disabled'}>Remove this part</button>
     ${p.type==='chorus'?'<p class="hint">The chorus repeats. Change it once and every chorus changes.</p>':''}
@@ -672,7 +676,19 @@ const ACT={
   newLine(){ const sg=song(), p=curPart(sg), L=curLine(p); if(!L.length&&ed.line===p.lines.length-1){ SFX.tap(); return; } p.lines.splice(ed.line+1,0,[]); ed.line++; ed.rhyme=null; touch(sg); SFX.tap(); render(); },
   wordPop(el,d,ev){ ev.stopPropagation(); const li=+d.l, wi=+d.w; ed.line=li; const sg=song(), w=curPart(sg).lines[li][wi]; ed.pop={li,wi};
     modal(`<h2>"${esc(w)}"</h2><div class="grid two"><button class="btn" data-act="wordMove" data-v="-1">${ICONS.back}Move</button><button class="btn" data-act="wordMove" data-v="1">Move <span style="transform:scaleX(-1);display:flex">${ICONS.back}</span></button></div>
-      <button class="btn sun" data-act="wordRhyme">Find rhymes for it</button><button class="btn go" data-act="wordDel">Remove it</button><button class="btn" data-act="closeModal">Close</button>`); },
+      <div class="grid two"><button class="btn" data-act="wordSplit" ${wi>0?'':'disabled'}>New line from here</button><button class="btn" data-act="lineJoin" ${li>0?'':'disabled'}>Join to line above</button></div>
+      <div class="grid two"><button class="btn sun" data-act="wordRhyme">Find rhymes</button><button class="btn teal" data-act="editText">Edit as text</button></div>
+      <div class="grid two"><button class="btn go" data-act="wordDel">Remove word</button><button class="btn" data-act="closeModal">Close</button></div>`); },
+  wordSplit(){ const sg=song(), p=curPart(sg), {li,wi}=ed.pop, L=p.lines[li]; if(!L||wi<1) return; const rest=L.splice(wi); p.lines.splice(li+1,0,rest); ed.line=li+1; ed.rhyme=null; touch(sg); closeModal(); SFX.pop(); render(); },
+  lineJoin(){ const sg=song(), p=curPart(sg), {li}=ed.pop; if(li<1) return; p.lines[li-1].push(...p.lines[li]); p.lines.splice(li,1); ed.line=li-1; ed.rhyme=null; touch(sg); closeModal(); SFX.pop(); render(); },
+  editText(){ const sg=song(), p=curPart(sg), labels=orderLabels(sg);
+    modal(`<h2>Edit ${esc(labels[ed.sel])}</h2><p class="hint">One line per row. Tap <b>return</b> to start a new line.</p>
+      <textarea id="partText" rows="9" autocapitalize="none" spellcheck="true">${esc(p.lines.filter(l=>l.length).map(l=>l.join(' ')).join('\n'))}</textarea>
+      <button class="btn big go" data-act="saveText">Save</button><button class="btn" data-act="closeModal">Cancel</button>`);
+    setTimeout(()=>{ const t=$('#partText'); if(t){ t.focus(); t.setSelectionRange(t.value.length,t.value.length); } },60); },
+  saveText(){ const sg=song(), p=curPart(sg), t=$('#partText'); if(!t) return;
+    const lines=t.value.split(/\r?\n/).map(r=>r.trim().split(/\s+/).filter(Boolean).map(w=>w.slice(0,24))).filter(l=>l.length);
+    p.lines=lines.length?lines:[[]]; ed.line=p.lines.length-1; ed.rhyme=null; touch(sg); closeModal(); SFX.chime(); render(); if(lines.length) award('type'); },
   wordMove(el,d){ const sg=song(), L=curPart(sg).lines[ed.pop.li], i=ed.pop.wi, j=i+(+d.v); if(j<0||j>=L.length) return; [L[i],L[j]]=[L[j],L[i]]; ed.pop.wi=j; touch(sg); render(); SFX.tap(); },
   wordDel(){ const sg=song(), L=curPart(sg).lines[ed.pop.li]; L.splice(ed.pop.wi,1); touch(sg); closeModal(); render(); },
   wordRhyme(){ const sg=song(); ed.rhyme=curPart(sg).lines[ed.pop.li][ed.pop.wi]; ed.tab='Rhymes'; closeModal(); render(); },
@@ -685,10 +701,10 @@ const ACT={
   guide(){ S.guide=!S.guide; save(); render(); },
   cam(){ S.cam=!S.cam; save(); render(); toast(S.cam?'Your face goes in the video':'No camera in the video'); },
   async listen(){ const sg=song(); if(PB.on||PB.plan){ stopAll(); render(); return; } if(!lineCount(sg)){ toast('Tap some words first'); return; }
-    const b=$('#listenBtn'); if(b) b.disabled=true; await readyAudio(); if(screen!=='write') return;
+    const b=$('#listenBtn'); if(b) b.disabled=true; await readyAudio(true); if(screen!=='write') return;
     playSong(sg,{voice:S.voice==='me'?'rap':S.voice,onEnd:()=>{ SFX.chime(); render(); }}); render(); },
   async playSong(){ const sg=song(); if(PB.on||PB.plan){ stopAll(); playQueue=[]; render(); return; }
-    await readyAudio(); if(screen!=='sing') return;
+    await readyAudio(S.voice!=='me'); if(screen!=='sing') return;
     playSong(sg,{onEnd:()=>{ SFX.fanfare(); confetti(120); if(!sg.sung){ sg.sung=true; touch(sg); addStars(1,'Song sung!'); } award('sing'); render(); if(playQueue.length) playNextInQueue(); }}); render(); },
   recStart(){ startRecording(); },
   recStop(){ stopRecording(); },
