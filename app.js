@@ -1,7 +1,7 @@
 'use strict';
-/* Singing Party v1.2.0 — standalone song writing game.
+/* Singing Party v1.3.0 — standalone song writing game.
    Files: index.html (look), app.js (built from src/*.js by build.sh). */
-const VERSION='1.2.0';
+const VERSION='1.3.0';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Math.random().toString(36).slice(2,8)+Date.now().toString(36).slice(-5);
@@ -247,7 +247,9 @@ function startLoop(id,tempo){ if(!audio()) return; stopAll(); PB.tr=BEATS[id]; P
 function sched(){
   if(!PB.on) return; const tr=PB.tr;
   // the voice reads each line when the audio clock reaches it, so if the phone pauses the beat the words wait for it
-  const pl=PB.plan; if(pl&&pl.voice&&pl.voice!=='me'){ while(pl.spk<pl.lines.length&&AC.currentTime>=pl.lines[pl.spk].t-.12){ const ln=pl.lines[pl.spk++];
+  const pl=PB.plan;
+  if(pl&&pl.vbufs){ while(pl.vIdx<pl.words.length&&pl.words[pl.vIdx].t<AC.currentTime+.15){ const k=pl.vIdx++, b=pl.vbufs[k]; if(b&&pl.words[k].t>AC.currentTime-.05) playVoiceBuf(b,pl.words[k].t,pl.voice); } }
+  else if(pl&&pl.voice&&pl.voice!=='me'){ while(pl.spk<pl.lines.length&&AC.currentTime>=pl.lines[pl.spk].t-.12){ const ln=pl.lines[pl.spk++];
       if(AC.currentTime>ln.t+ln.dur*.6) continue; const v=pl.voice, need=ln.words.length/(ln.dur*.9);
       speak(ln.words.join(' '),v==='sing'?clamp(need/2.4,.6,1.5):clamp(need/2.6,.75,1.8),v==='robot'?.2:v==='sing'?1.35:1); } }
   while(PB.next<AC.currentTime+.15){
@@ -306,7 +308,7 @@ function speak(text,rate,pitch){ if(!S.sound||!window.speechSynthesis) return;
 /* iPhone only lets a page talk after it has spoken once inside a tap, so every Play/Listen tap says a silent word first */
 function unlockSpeech(){ if(!window.speechSynthesis) return; try{ speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance('ready'); u.volume=0; u.rate=2; const vp=pickVoice(); if(vp) u.voice=vp; speechSynthesis.speak(u); if(speechSynthesis.paused) speechSynthesis.resume(); }catch(e){} }
 /* call at the start of a tap: wakes speech, then waits for the audio clock to really be running */
-async function readyAudio(withVoice){ if(!audio()) return false; if(withVoice) unlockSpeech(); try{ if(navigator.audioSession&&!REC.on) navigator.audioSession.type=withVoice?'ambient':'playback'; }catch(e){}
+async function readyAudio(phoneVoice){ if(!audio()) return false; if(phoneVoice) unlockSpeech(); try{ if(navigator.audioSession&&!REC.on) navigator.audioSession.type=phoneVoice?'ambient':'playback'; }catch(e){}
   if(AC.state!=='running'){ try{ await AC.resume(); }catch(e){} } for(let i=0;i<20&&AC.state!=='running';i++) await new Promise(r=>setTimeout(r,25)); return true; }
 function sayShort(text){ speak(text,1,1.15); }
 
@@ -314,8 +316,36 @@ function playSong(sg,opts){ opts=opts||{}; if(!audio()) return null; stopAll();
   const tr=BEATS[sg.beat]||BEATS.hiphop; const t0=AC.currentTime+.25; const plan=buildPlan(sg,t0);
   PB.tr=tr; PB.tempo=sg.tempo; PB.step=0; PB.bar=0; PB.next=t0; PB.plan=plan; PB.leadIdx=0; PB.on=true; PB.onEnd=opts.onEnd||null;
   const v=opts.voice||S.voice;
-  plan.voice=v; plan.spk=0;
+  plan.voice=v; plan.spk=0; plan.vIdx=0; if(opts.bufs&&opts.bufs.length===plan.words.length) plan.vbufs=opts.bufs;
   PB.timer=setInterval(sched,25); sched(); return plan; }
+
+/* ---------- the game's own voice ----------
+   iPhone pauses web sound whenever its built-in speech talks, so the words are made here instead
+   (voice.js: eSpeak, GPL) and played as sound clips on each word's beat, through the same speakers as the beat. */
+const TTS={p:null,cache:new Map(),bus:null,robot:null};
+function loadTTS(){ if(TTS.p) return TTS.p; TTS.p=new Promise(res=>{ if(window.SPVoice) return res(true); const s=document.createElement('script'); s.src='voice.js?v=1'; s.async=true;
+  const to=setTimeout(()=>res(false),20000); s.onload=()=>{ clearTimeout(to); res(!!window.SPVoice); }; s.onerror=()=>{ clearTimeout(to); TTS.p=null; res(false); }; document.head.appendChild(s); }); return TTS.p; }
+function voiceBus(){ if(!TTS.bus){ TTS.bus=AC.createGain(); TTS.bus.gain.value=1.25; TTS.bus.connect(comp);
+    // robot voice: the words go through a buzzing ring modulator
+    const rm=AC.createGain(); rm.gain.value=0; const o=AC.createOscillator(); o.type='sine'; o.frequency.value=55; o.connect(rm.gain); o.start(); const out=AC.createGain(); out.gain.value=1.6; rm.connect(out).connect(TTS.bus); TTS.robot=rm; }
+  return TTS.bus; }
+function decode(ab){ return new Promise((res,rej)=>{ try{ const r=AC.decodeAudioData(ab,res,rej); if(r&&r.then) r.then(res,rej); }catch(e){ rej(e); } }); }
+function trimBuf(b){ const d=b.getChannelData(0); let a=0, z=d.length-1; while(a<z&&Math.abs(d[a])<.015) a++; while(z>a&&Math.abs(d[z])<.015) z--; a=Math.max(0,a-40); z=Math.min(d.length-1,z+200);
+  const n=Math.max(1,z-a+1), out=AC.createBuffer(1,n,b.sampleRate); out.getChannelData(0).set(d.subarray(a,a+n)); return out; }
+function voiceOpts(v,m){ if(v==='sing') return {variant:'f2',pitch:clamp(Math.round((m-52)*3.2),5,95),speed:135,amplitude:140};
+  if(v==='robot') return {variant:'klatt',pitch:25,speed:165,amplitude:150}; return {variant:'m3',pitch:45,speed:180,amplitude:150}; }
+async function wordClip(word,v,m,slot){ const o=voiceOpts(v,m); const key=[word.toLowerCase(),v,o.pitch,Math.round(slot*20)].join('|'); if(TTS.cache.has(key)) return TTS.cache.get(key);
+  const make=async speed=>trimBuf(await decode(window.SPVoice.speak(word,Object.assign({},o,{speed,rawdata:'arraybuffer'}))));
+  let speed=o.speed, b=await make(speed); const room=slot*(v==='sing'?1:.92);
+  if(b.duration>room&&speed<370){ speed=Math.min(370,Math.round(speed*b.duration/room)); b=await make(speed); }
+  const clip={buf:b,rate:b.duration>room?Math.min(1.45,b.duration/room):1}; TTS.cache.set(key,clip); return clip; }
+/* makes a clip for every word of the song; returns null if the voice can't load (then the phone's voice is used) */
+async function prepVoice(sg,v){ if(v==='me') return null; if(!(await loadTTS())) return null; const plan=buildPlan(sg,0), out=[];
+  try{ for(let i=0;i<plan.words.length;i++){ const w=plan.words[i]; out.push(await wordClip(w.w.replace(/[^a-z0-9' -]/gi,'')||'la',v,plan.notes[i].m,w.d)); if(i%8===7) await new Promise(r=>setTimeout(r,0)); } }
+  catch(e){ return null; } return out; }
+function playVoiceBuf(clip,t,v){ const s=AC.createBufferSource(); s.buffer=clip.buf; s.playbackRate.value=clip.rate; const g=AC.createGain(); g.gain.value=1; s.connect(g);
+  const bus=voiceBus(); if(v==='robot'){ g.connect(TTS.robot); const dry=AC.createGain(); dry.gain.value=.35; g.connect(dry).connect(bus); } else g.connect(bus);
+  if(REC.on&&REC.mix) g.connect(REC.mix); s.start(t); }
 
 /* ---------- karaoke screen (also the picture in the saved video) ---------- */
 const KV={canvas:null,raf:0,tall:false,video:null,camStream:null,eq:new Uint8Array(64)};
@@ -701,11 +731,13 @@ const ACT={
   guide(){ S.guide=!S.guide; save(); render(); },
   cam(){ S.cam=!S.cam; save(); render(); toast(S.cam?'Your face goes in the video':'No camera in the video'); },
   async listen(){ const sg=song(); if(PB.on||PB.plan){ stopAll(); render(); return; } if(!lineCount(sg)){ toast('Tap some words first'); return; }
-    const b=$('#listenBtn'); if(b) b.disabled=true; await readyAudio(true); if(screen!=='write') return;
-    playSong(sg,{voice:S.voice==='me'?'rap':S.voice,onEnd:()=>{ SFX.chime(); render(); }}); render(); },
+    const v=S.voice==='me'?'rap':S.voice, b=$('#listenBtn'); if(b){ b.disabled=true; b.textContent='Loading…'; }
+    audio(); const bufs=await prepVoice(sg,v); await readyAudio(!bufs); if(screen!=='write') return;
+    playSong(sg,{voice:v,bufs,onEnd:()=>{ SFX.chime(); render(); }}); render(); },
   async playSong(){ const sg=song(); if(PB.on||PB.plan){ stopAll(); playQueue=[]; render(); return; }
-    await readyAudio(S.voice!=='me'); if(screen!=='sing') return;
-    playSong(sg,{onEnd:()=>{ SFX.fanfare(); confetti(120); if(!sg.sung){ sg.sung=true; touch(sg); addStars(1,'Song sung!'); } award('sing'); render(); if(playQueue.length) playNextInQueue(); }}); render(); },
+    const pb=$('[data-act=playSong]'); if(pb){ pb.disabled=true; pb.textContent='Loading…'; }
+    audio(); const bufs=await prepVoice(sg,S.voice); await readyAudio(S.voice!=='me'&&!bufs); if(screen!=='sing') return;
+    playSong(sg,{bufs,onEnd:()=>{ SFX.fanfare(); confetti(120); if(!sg.sung){ sg.sung=true; touch(sg); addStars(1,'Song sung!'); } award('sing'); render(); if(playQueue.length) playNextInQueue(); }}); render(); },
   recStart(){ startRecording(); },
   recStop(){ stopRecording(); },
   saveVid(){ if(KV.lastVid) saveVideo(KV.lastVid); },

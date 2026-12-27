@@ -86,11 +86,13 @@ const ACT={
   guide(){ S.guide=!S.guide; save(); render(); },
   cam(){ S.cam=!S.cam; save(); render(); toast(S.cam?'Your face goes in the video':'No camera in the video'); },
   async listen(){ const sg=song(); if(PB.on||PB.plan){ stopAll(); render(); return; } if(!lineCount(sg)){ toast('Tap some words first'); return; }
-    const b=$('#listenBtn'); if(b) b.disabled=true; await readyAudio(true); if(screen!=='write') return;
-    playSong(sg,{voice:S.voice==='me'?'rap':S.voice,onEnd:()=>{ SFX.chime(); render(); }}); render(); },
+    const v=S.voice==='me'?'rap':S.voice, b=$('#listenBtn'); if(b){ b.disabled=true; b.textContent='Loading…'; }
+    audio(); const bufs=await prepVoice(sg,v); await readyAudio(!bufs); if(screen!=='write') return;
+    playSong(sg,{voice:v,bufs,onEnd:()=>{ SFX.chime(); render(); }}); render(); },
   async playSong(){ const sg=song(); if(PB.on||PB.plan){ stopAll(); playQueue=[]; render(); return; }
-    await readyAudio(S.voice!=='me'); if(screen!=='sing') return;
-    playSong(sg,{onEnd:()=>{ SFX.fanfare(); confetti(120); if(!sg.sung){ sg.sung=true; touch(sg); addStars(1,'Song sung!'); } award('sing'); render(); if(playQueue.length) playNextInQueue(); }}); render(); },
+    const pb=$('[data-act=playSong]'); if(pb){ pb.disabled=true; pb.textContent='Loading…'; }
+    audio(); const bufs=await prepVoice(sg,S.voice); await readyAudio(S.voice!=='me'&&!bufs); if(screen!=='sing') return;
+    playSong(sg,{bufs,onEnd:()=>{ SFX.fanfare(); confetti(120); if(!sg.sung){ sg.sung=true; touch(sg); addStars(1,'Song sung!'); } award('sing'); render(); if(playQueue.length) playNextInQueue(); }}); render(); },
   recStart(){ startRecording(); },
   recStop(){ stopRecording(); },
   saveVid(){ if(KV.lastVid) saveVideo(KV.lastVid); },

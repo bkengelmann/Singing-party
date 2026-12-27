@@ -1,7 +1,7 @@
 'use strict';
-/* Singing Party v1.2.0 — standalone song writing game.
+/* Singing Party v1.3.0 — standalone song writing game.
    Files: index.html (look), app.js (built from src/*.js by build.sh). */
-const VERSION='1.2.0';
+const VERSION='1.3.0';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Math.random().toString(36).slice(2,8)+Date.now().toString(36).slice(-5);
