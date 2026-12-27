@@ -1,7 +1,7 @@
 'use strict';
-/* Singing Party v1.3.0 — standalone song writing game.
+/* Singing Party v1.4.0 — standalone song writing game.
    Files: index.html (look), app.js (built from src/*.js by build.sh). */
-const VERSION='1.3.0';
+const VERSION='1.4.0';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Math.random().toString(36).slice(2,8)+Date.now().toString(36).slice(-5);
@@ -10,9 +10,22 @@ const D='#2B1D16';
 
 /* ---------- saved state ---------- */
 const KEY='singingParty.v1';
-function defaults(){ return {stars:0,badges:[],songs:[],albums:[],cur:null,sound:true,beatsUsed:[],guide:true,cam:false,voice:'rap'}; }
+function defaults(){ return {stars:0,badges:[],songs:[],albums:[],cur:null,sound:true,beatsUsed:[],guide:true,cam:false,voice:'rap',singer:'star'}; }
 function load(){ try{ const s=JSON.parse(localStorage.getItem(KEY)); if(s&&Array.isArray(s.songs)) return Object.assign(defaults(),s); }catch(e){} return defaults(); }
 let S=load();
+/* two sample songs, added once */
+function sampleSongs(){ const mk=(title,beat,tempo,parts,order)=>{ const ps=parts.map(([type,text])=>({id:uid(),type,lines:text.split('/').map(l=>l.trim().split(/\s+/))}));
+    return {id:uid(),title,beat,tempo,parts:ps,order:order.map(i=>ps[i].id),created:Date.now(),updated:Date.now()-1,sung:false,recorded:false,sample:true}; };
+  return [mk('Pancake Saturday','hiphop',1,[
+      ['verse',"wake up early it's Saturday / the kitchen smells like syrup hooray / dad flips pancakes way up high / one lands on the ceiling oh my"],
+      ['chorus',"pancake pancake stack them tall / butter on top and that's not all / syrup drippin' down the side / open up your mouth real wide"],
+      ['verse',"the dog is waiting by my chair / a pancake falls he doesn't care / he eats it up in just one bite / now he wants pancakes every night"]],[0,1,2,1]),
+    mk('Rocket to the Moon','pop',1,[
+      ['verse',"I built a rocket out of a box / with a helmet made of old gray socks / three two one we blast off soon / next stop is the big bright moon"],
+      ['chorus',"zoom zoom up we go / wave to the people way down below / zoom zoom past the stars / say hello to Mars"],
+      ['bridge',"the moon is made of cheese they say / I took a bite and flew away"],
+      ['outro',"back home in time for bed / with moon dust on my head"]],[0,1,2,1,3])]; }
+if(!S.samplesAdded){ S.songs.push(...sampleSongs()); S.samplesAdded=true; try{ localStorage.setItem(KEY,JSON.stringify(S)); }catch(e){} }
 function save(){ try{ localStorage.setItem(KEY,JSON.stringify(S)); }catch(e){} }
 function newPart(type){ return {id:uid(),type,lines:[[]]}; }
 function blankSong(title){ const v=newPart('verse'), c=newPart('chorus');

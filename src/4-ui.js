@@ -109,6 +109,7 @@ R.sing=function(){ const sg=song(); if(!sg){ go('home'); return; }
   if(REC.on){ panel.innerHTML=`<button class="btn big go recording" data-act="recStop"><span class="recdot"></span>Stop recording</button><p class="small">Sing along! The beat and your voice are going into the video.</p>`; return; }
   panel.innerHTML=has?`<div class="grid two"><button class="btn big ${playing?'':'go'}" data-act="playSong">${playing?ICONS.stop+'Stop':ICONS.play+'Play'}</button><button class="btn big" data-act="recStart" ${playing?'disabled':''}><span class="recdot"></span>Record</button></div>
     <div class="seg">${VOICES.map(([k,n])=>`<button class="btn ${S.voice===k?'on':''}" data-act="voice" data-v="${k}">${n}</button>`).join('')}</div>
+    <div class="tabs singers">${SINGERS.map(x=>`<button class="btn ${singer().id===x.id?'on':''}" data-act="singer" data-v="${x.id}" ${S.voice==='me'?'disabled':''}>${x.n}</button>`).join('')}</div>
     <div class="slider"><span>Slower</span><input type="range" id="tempo2" min="0.7" max="1.4" step="0.05" value="${sg.tempo}" aria-label="Speed" ${playing?'disabled':''}><span>Faster</span></div>
     <div class="togs"><button class="btn teal" data-act="goto" data-v="beats" data-ret="sing">${ICONS.note}${esc(tr.name)}</button><button class="btn ${S.guide?'on':''}" data-act="guide">Tune: ${S.guide?'on':'off'}</button><button class="btn ${S.cam?'on':''}" data-act="cam">${ICONS.cam}${S.cam?'On':'Off'}</button></div>
     <button class="btn" data-act="goto" data-v="write">${ICONS.pencil}Change words</button>`
@@ -120,7 +121,7 @@ R.sing=function(){ const sg=song(); if(!sg){ go('home'); return; }
 R.book=function(){ stage.hidden=true; panel.className='panel page';
   const list=[...S.songs].sort((a,b)=>b.updated-a.updated);
   panel.innerHTML=`<button class="btn big go" data-act="newSong">${ICONS.plus}New song</button><div class="list">${list.length?list.map(sg=>`<div class="songcard"><div class="t">${esc(sg.title)}</div>
-    <div class="m">${esc(BEATS[sg.beat].name)} · ${sg.order.length} part${sg.order.length>1?'s':''} · ${lineCount(sg)} line${lineCount(sg)===1?'':'s'}${sg.sung?' · ★ sung':''}</div>
+    <div class="m">${sg.sample?'Sample · ':''}${esc(BEATS[sg.beat].name)} · ${sg.order.length} part${sg.order.length>1?'s':''} · ${lineCount(sg)} line${lineCount(sg)===1?'':'s'}${sg.sung?' · ★ sung':''}</div>
     <div class="b"><button class="btn" data-act="openSong" data-v="${sg.id}" data-to="write">${ICONS.pencil}Write</button><button class="btn go" data-act="openSong" data-v="${sg.id}" data-to="sing">${ICONS.mic}Sing</button><button class="btn" data-act="songMenu" data-v="${sg.id}" aria-label="More">⋯</button></div></div>`).join(''):`<div class="empty">No songs yet. Tap New song to start one.</div>`}</div>`;
 };
 

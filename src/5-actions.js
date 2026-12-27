@@ -33,7 +33,7 @@ const ACT={
   pickTitle(el,d){ $('#titleIn').value=d.v; SFX.tap(); },
   createSong(){ const t=($('#titleIn').value||'').trim()||SONG_NAMES[Math.floor(Math.random()*SONG_NAMES.length)];
     const sg=blankSong(t); S.songs.push(sg); S.cur=sg.id; save(); ed.sel=0; ed.line=0; ed.tab='Start'; ed.rhyme=null; SFX.chime(); go('write');
-    if(S.songs.length>=3) award('songs3'); },
+    if(S.songs.filter(s=>!s.sample).length>=3) award('songs3'); },
   rename(){ titleModal(song().title,'saveTitle'); },
   saveTitle(){ const sg=song(), t=($('#titleIn').value||'').trim(); if(t){ sg.title=t; touch(sg); } closeModal(); render(); },
   selPart(el,d){ const i=+d.v; if(i===ed.sel){ ACT.partMenu(); return; } ed.sel=i; ed.line=0; const p=curPart(song()); ed.line=Math.max(0,p.lines.length-1); ed.rhyme=null; SFX.tap(); render(); },
@@ -83,6 +83,7 @@ const ACT={
   preview(){ const sg=song(); if(PB.on){ stopAll(); render(); return; } startLoop(sg.beat,sg.tempo); render(); },
   useBeat(){ stopAll(); go(ed.ret||'write'); },
   voice(el,d){ S.voice=d.v; save(); SFX.tap(); render(); },
+  singer(el,d){ if(PB.on||PB.plan) return; S.singer=d.v; save(); render(); const t=$('.singers .on'); if(t) t.scrollIntoView({inline:'nearest',block:'nearest'}); previewSinger(); },
   guide(){ S.guide=!S.guide; save(); render(); },
   cam(){ S.cam=!S.cam; save(); render(); toast(S.cam?'Your face goes in the video':'No camera in the video'); },
   async listen(){ const sg=song(); if(PB.on||PB.plan){ stopAll(); render(); return; } if(!lineCount(sg)){ toast('Tap some words first'); return; }
