@@ -24,8 +24,8 @@ function buildPlan(sg,t0){
   const tr=BEATS[sg.beat]||BEATS.hiphop, sd=stepDur(tr,sg.tempo), spb=tr.steps, slots=spb/2, labels=orderLabels(sg);
   const lines=[], words=[], notes=[]; let bar=1;
   sg.order.forEach((id,oi)=>{ const p=partById(sg,id); if(!p) return;
-    p.lines.filter(l=>l.length).forEach(l=>{ const n=l.length, bars=Math.max(1,Math.ceil(n/slots)), S2=bars*slots;
-      const li=lines.length, ln={part:labels[oi],type:p.type,words:l,bar,bars,t:t0+bar*spb*sd,dur:bars*spb*sd,wt:[]};
+    p.lines.forEach((l,pli)=>{ if(!l.length) return; const n=l.length, bars=Math.max(1,Math.ceil(n/slots)), S2=bars*slots;
+      const li=lines.length, ln={oi,pli,part:labels[oi],type:p.type,words:l,bar,bars,t:t0+bar*spb*sd,dur:bars*spb*sd,wt:[]};
       for(let i=0;i<n;i++){ const pos=Math.round(i*S2/n), nextPos=i<n-1?Math.round((i+1)*S2/n):S2; const t=t0+(bar*spb+pos*2)*sd, d=(nextPos-pos)*2*sd;
         ln.wt.push(t); words.push({t,d,li,wi:i,w:l[i],bar:bar+Math.floor(pos*2/spb)}); }
       lines.push(ln); bar+=bars; }); });
@@ -57,17 +57,23 @@ let voicePick=null;
 function pickVoice(){ if(voicePick!==null) return voicePick; try{ const vs=speechSynthesis.getVoices(); if(!vs.length) return null;
   voicePick=vs.find(v=>/en-US/i.test(v.lang)&&/Samantha|Aaron|Nicky|Google US/i.test(v.name))||vs.find(v=>/^en[-_]US/i.test(v.lang))||vs.find(v=>/^en/i.test(v.lang))||vs[0]; }catch(e){ voicePick=null; } return voicePick; }
 try{ speechSynthesis.onvoiceschanged=()=>{ voicePick=null; pickVoice(); }; }catch(e){}
-function speak(text,rate,pitch){ if(!S.sound||!window.speechSynthesis) return; try{ speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(text); const vp=pickVoice(); if(vp) u.voice=vp; u.lang=(vp&&vp.lang)||'en-US';
-  u.rate=rate||1; u.pitch=pitch||1; speechSynthesis.speak(u); }catch(e){} }
+function speak(text,rate,pitch){ if(!S.sound||!window.speechSynthesis) return;
+  const say=()=>{ try{ const u=new SpeechSynthesisUtterance(text); const vp=pickVoice(); if(vp) u.voice=vp; u.lang=(vp&&vp.lang)||'en-US'; u.rate=rate||1; u.pitch=pitch||1; u.volume=1; speechSynthesis.speak(u); }catch(e){} };
+  try{ if(speechSynthesis.speaking||speechSynthesis.pending){ speechSynthesis.cancel(); setTimeout(say,60); } else say(); }catch(e){} }
+/* iPhone only lets a page talk after it has spoken once inside a tap, so every Play/Listen tap says a silent word first */
+function unlockSpeech(){ if(!window.speechSynthesis) return; try{ speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance('ready'); u.volume=0; u.rate=2; const vp=pickVoice(); if(vp) u.voice=vp; speechSynthesis.speak(u); if(speechSynthesis.paused) speechSynthesis.resume(); }catch(e){} }
+/* call at the start of a tap: wakes speech, then waits for the audio clock to really be running */
+async function readyAudio(){ if(!audio()) return false; unlockSpeech(); try{ if(navigator.audioSession&&!REC.on) navigator.audioSession.type='playback'; }catch(e){}
+  if(AC.state!=='running'){ try{ await AC.resume(); }catch(e){} } for(let i=0;i<20&&AC.state!=='running';i++) await new Promise(r=>setTimeout(r,25)); return true; }
 function sayShort(text){ speak(text,1,1.15); }
 
 function playSong(sg,opts){ opts=opts||{}; if(!audio()) return null; stopAll();
-  const tr=BEATS[sg.beat]||BEATS.hiphop; const t0=AC.currentTime+.15; const plan=buildPlan(sg,t0);
+  const tr=BEATS[sg.beat]||BEATS.hiphop; const t0=AC.currentTime+.25; const plan=buildPlan(sg,t0);
   PB.tr=tr; PB.tempo=sg.tempo; PB.step=0; PB.bar=0; PB.next=t0; PB.plan=plan; PB.leadIdx=0; PB.on=true; PB.onEnd=opts.onEnd||null;
   const v=opts.voice||S.voice;
   if(v!=='me') plan.lines.forEach(ln=>{ const txt=ln.words.join(' '); const need=ln.words.length/(ln.dur*.9);
     const rate=v==='sing'?clamp(need/2.4,.6,1.5):clamp(need/2.6,.75,1.8); const pitch=v==='robot'?.2:v==='sing'?1.35:1;
-    const delay=(ln.t-AC.currentTime)*1000-120; PB.timeouts.push(setTimeout(()=>{ if(PB.plan===plan) speak(txt,rate,pitch); },Math.max(0,delay))); });
+    const delay=(ln.t-AC.currentTime)*1000-150; PB.timeouts.push(setTimeout(()=>{ if(PB.plan===plan) speak(txt,rate,pitch); },Math.max(0,delay))); });
   PB.timer=setInterval(sched,25); sched(); return plan; }
 
 /* ---------- karaoke screen (also the picture in the saved video) ---------- */

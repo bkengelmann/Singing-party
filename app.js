@@ -1,7 +1,7 @@
 'use strict';
-/* Singing Party v1.0.0 — standalone song writing game.
+/* Singing Party v1.1.0 — standalone song writing game.
    Files: index.html (look), app.js (built from src/*.js by build.sh). */
-const VERSION='1.0.0';
+const VERSION='1.1.0';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Math.random().toString(36).slice(2,8)+Date.now().toString(36).slice(-5);
@@ -262,8 +262,8 @@ function buildPlan(sg,t0){
   const tr=BEATS[sg.beat]||BEATS.hiphop, sd=stepDur(tr,sg.tempo), spb=tr.steps, slots=spb/2, labels=orderLabels(sg);
   const lines=[], words=[], notes=[]; let bar=1;
   sg.order.forEach((id,oi)=>{ const p=partById(sg,id); if(!p) return;
-    p.lines.filter(l=>l.length).forEach(l=>{ const n=l.length, bars=Math.max(1,Math.ceil(n/slots)), S2=bars*slots;
-      const li=lines.length, ln={part:labels[oi],type:p.type,words:l,bar,bars,t:t0+bar*spb*sd,dur:bars*spb*sd,wt:[]};
+    p.lines.forEach((l,pli)=>{ if(!l.length) return; const n=l.length, bars=Math.max(1,Math.ceil(n/slots)), S2=bars*slots;
+      const li=lines.length, ln={oi,pli,part:labels[oi],type:p.type,words:l,bar,bars,t:t0+bar*spb*sd,dur:bars*spb*sd,wt:[]};
       for(let i=0;i<n;i++){ const pos=Math.round(i*S2/n), nextPos=i<n-1?Math.round((i+1)*S2/n):S2; const t=t0+(bar*spb+pos*2)*sd, d=(nextPos-pos)*2*sd;
         ln.wt.push(t); words.push({t,d,li,wi:i,w:l[i],bar:bar+Math.floor(pos*2/spb)}); }
       lines.push(ln); bar+=bars; }); });
@@ -295,17 +295,23 @@ let voicePick=null;
 function pickVoice(){ if(voicePick!==null) return voicePick; try{ const vs=speechSynthesis.getVoices(); if(!vs.length) return null;
   voicePick=vs.find(v=>/en-US/i.test(v.lang)&&/Samantha|Aaron|Nicky|Google US/i.test(v.name))||vs.find(v=>/^en[-_]US/i.test(v.lang))||vs.find(v=>/^en/i.test(v.lang))||vs[0]; }catch(e){ voicePick=null; } return voicePick; }
 try{ speechSynthesis.onvoiceschanged=()=>{ voicePick=null; pickVoice(); }; }catch(e){}
-function speak(text,rate,pitch){ if(!S.sound||!window.speechSynthesis) return; try{ speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(text); const vp=pickVoice(); if(vp) u.voice=vp; u.lang=(vp&&vp.lang)||'en-US';
-  u.rate=rate||1; u.pitch=pitch||1; speechSynthesis.speak(u); }catch(e){} }
+function speak(text,rate,pitch){ if(!S.sound||!window.speechSynthesis) return;
+  const say=()=>{ try{ const u=new SpeechSynthesisUtterance(text); const vp=pickVoice(); if(vp) u.voice=vp; u.lang=(vp&&vp.lang)||'en-US'; u.rate=rate||1; u.pitch=pitch||1; u.volume=1; speechSynthesis.speak(u); }catch(e){} };
+  try{ if(speechSynthesis.speaking||speechSynthesis.pending){ speechSynthesis.cancel(); setTimeout(say,60); } else say(); }catch(e){} }
+/* iPhone only lets a page talk after it has spoken once inside a tap, so every Play/Listen tap says a silent word first */
+function unlockSpeech(){ if(!window.speechSynthesis) return; try{ speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance('ready'); u.volume=0; u.rate=2; const vp=pickVoice(); if(vp) u.voice=vp; speechSynthesis.speak(u); if(speechSynthesis.paused) speechSynthesis.resume(); }catch(e){} }
+/* call at the start of a tap: wakes speech, then waits for the audio clock to really be running */
+async function readyAudio(){ if(!audio()) return false; unlockSpeech(); try{ if(navigator.audioSession&&!REC.on) navigator.audioSession.type='playback'; }catch(e){}
+  if(AC.state!=='running'){ try{ await AC.resume(); }catch(e){} } for(let i=0;i<20&&AC.state!=='running';i++) await new Promise(r=>setTimeout(r,25)); return true; }
 function sayShort(text){ speak(text,1,1.15); }
 
 function playSong(sg,opts){ opts=opts||{}; if(!audio()) return null; stopAll();
-  const tr=BEATS[sg.beat]||BEATS.hiphop; const t0=AC.currentTime+.15; const plan=buildPlan(sg,t0);
+  const tr=BEATS[sg.beat]||BEATS.hiphop; const t0=AC.currentTime+.25; const plan=buildPlan(sg,t0);
   PB.tr=tr; PB.tempo=sg.tempo; PB.step=0; PB.bar=0; PB.next=t0; PB.plan=plan; PB.leadIdx=0; PB.on=true; PB.onEnd=opts.onEnd||null;
   const v=opts.voice||S.voice;
   if(v!=='me') plan.lines.forEach(ln=>{ const txt=ln.words.join(' '); const need=ln.words.length/(ln.dur*.9);
     const rate=v==='sing'?clamp(need/2.4,.6,1.5):clamp(need/2.6,.75,1.8); const pitch=v==='robot'?.2:v==='sing'?1.35:1;
-    const delay=(ln.t-AC.currentTime)*1000-120; PB.timeouts.push(setTimeout(()=>{ if(PB.plan===plan) speak(txt,rate,pitch); },Math.max(0,delay))); });
+    const delay=(ln.t-AC.currentTime)*1000-150; PB.timeouts.push(setTimeout(()=>{ if(PB.plan===plan) speak(txt,rate,pitch); },Math.max(0,delay))); });
   PB.timer=setInterval(sched,25); sched(); return plan; }
 
 /* ---------- karaoke screen (also the picture in the saved video) ---------- */
@@ -420,7 +426,7 @@ async function idbDel(id){ const db=await idb(); return new Promise((res,rej)=>{
 const stage=$('#stage'), panel=$('#panel');
 let screen='home', ed={sel:0,line:0,tab:'Start',rhyme:null,ret:'write'}, playQueue=[];
 const TITLES={home:['Write. Sing. Record.','Singing Party'],write:['Write a song',null],beats:['Pick a beat','Beats'],sing:['Sing along',null],book:['Your songs','Songbook'],albums:['Your records','Albums'],stars:['Your stars','Gold records']};
-function go(name,opts){ opts=opts||{}; if(REC.on) return; if(screen==='beats'&&name!=='beats') stopAll(); if(screen==='sing'&&name!=='sing'){ stopAll(); playQueue=[]; }
+function go(name,opts){ opts=opts||{}; if(REC.on) return; if(name!==screen&&(PB.on||PB.plan)) stopAll(); if(screen==='sing'&&name!=='sing') playQueue=[];
   screen=name; Object.assign(ed,opts); closeModal(); render(); }
 function render(){
   const t=TITLES[screen]||TITLES.home, sg=song();
@@ -459,18 +465,19 @@ function rhymeTarget(p){ if(ed.rhyme) return ed.rhyme; for(let i=ed.line-1;i>=0;
   return null; }
 R.write=function(){
   const sg=song(); if(!sg){ go('home'); return; }
-  const labels=orderLabels(sg), p=curPart(sg); curLine(p);
+  const labels=orderLabels(sg), p=curPart(sg), listening=!!PB.plan; curLine(p);
   const chips=sg.order.map((id,i)=>{ const q=partById(sg,id); const rep=q.type==='chorus'&&sg.order.indexOf(id)!==i; return `<button class="chip ${q.type} ${i===ed.sel?'sel':''}" data-act="selPart" data-v="${i}">${labels[i]}${rep?'<span class="rep">again</span>':''}</button>`; }).join('');
   const lines=p.lines.map((l,li)=>`<div class="line ${li===ed.line?'cur':''}" data-act="selLine" data-v="${li}">${l.length?l.map((w,wi)=>`<button class="w" data-act="wordPop" data-l="${li}" data-w="${wi}">${esc(w)}</button>`).join(''):`<span class="ph">${li===ed.line?'Tap words below…':''}</span>`}</div>`).join('');
   stage.innerHTML=`<div class="strip">${chips}<button class="chip add" data-act="addPartMenu">${ICONS.plus.replace('<svg','<svg width="18" height="18"')}Part</button></div>
-    <div class="sheet"><div class="head"><button class="title" data-act="rename">${esc(sg.title)}</button><span class="pill ${p.type}">${labels[ed.sel]}</span><button class="dots" data-act="partMenu" aria-label="Part options">⋯</button></div>
+    <div class="sheet"><div class="head"><span class="pill ${p.type}">${labels[ed.sel]}</span><button class="title" data-act="rename">${esc(sg.title)}</button><button class="beatbtn" data-act="goto" data-v="beats" data-ret="write">${ICONS.note}${esc(BEATS[sg.beat].name)}</button><button class="dots" data-act="partMenu" aria-label="Part options">⋯</button></div>
     <div class="lines" id="lines">${lines}</div></div>`;
   const tabs=['Type','Rhymes',...BANKS.map(b=>b[0])];
   panel.className='panel write';
   panel.innerHTML=`<div class="tabs" id="tabs">${tabs.map(t=>`<button class="btn ${ed.tab===t?'on':''}" data-act="tab" data-v="${t}">${t==='Rhymes'?'Rhymes ★':t==='Type'?'⌨ Type':t}</button>`).join('')}</div>
     <div class="wordarea" id="wordarea"></div>
     <div class="actions"><button class="btn" data-act="erase">Erase</button><button class="btn" data-act="newLine">New line</button>
-    <button class="btn teal" data-act="goto" data-v="beats" data-ret="write">${ICONS.note}${esc(BEATS[sg.beat].name)}</button><button class="btn go" data-act="goto" data-v="sing">${ICONS.mic}Sing it!</button></div>`;
+    <button class="btn ${listening?'':'sun'}" data-act="listen" id="listenBtn">${listening?ICONS.stop+'Stop':ICONS.play+'Listen'}</button><button class="btn go" data-act="goto" data-v="sing">${ICONS.mic}Sing it!</button></div>`;
+  if(listening&&!FOLLOW.raf) followWords();
   renderWords();
   const L=$('#lines'), cur=L&&L.querySelector('.line.cur'); if(cur) cur.scrollIntoView({block:'nearest'});
   const tb=$('#tabs .on'); if(tb) tb.scrollIntoView({inline:'nearest',block:'nearest'});
@@ -494,6 +501,15 @@ function addWords(list,fromRhyme){ const sg=song(), p=curPart(sg); let L=curLine
   list.forEach(w=>{ if(L.length>=12){ p.lines.splice(ed.line+1,0,[]); ed.line++; L=p.lines[ed.line]; } L.push(w); });
   ed.rhyme=null; touch(sg); SFX.pop(); render();
   award('firstword'); if(p.type==='chorus') award('chorus'); if(fromRhyme) award('rhyme'); }
+
+/* listen while writing: the sheet follows the words as they are read */
+const FOLLOW={raf:0,key:''};
+function followWords(){ FOLLOW.raf=0; const plan=PB.plan; if(screen!=='write'||!plan||!AC){ document.querySelectorAll('.w.lit').forEach(x=>x.classList.remove('lit')); FOLLOW.key=''; return; }
+  FOLLOW.raf=requestAnimationFrame(followWords); const now=AC.currentTime; let w=null; for(const x of plan.words){ if(x.t-.03<=now) w=x; else break; }
+  if(!w) return; const ln=plan.lines[w.li]; if(now>ln.t+ln.dur) { document.querySelectorAll('.w.lit').forEach(x=>x.classList.remove('lit')); return; }
+  if(ln.oi!==ed.sel||ln.pli!==ed.line){ ed.sel=ln.oi; ed.line=ln.pli; ed.rhyme=null; cancelAnimationFrame(FOLLOW.raf); FOLLOW.raf=0; render(); return; }
+  const key=w.li+':'+w.wi; if(key===FOLLOW.key) return; FOLLOW.key=key;
+  document.querySelectorAll('.w.lit').forEach(x=>x.classList.remove('lit')); const el=document.querySelector(`.w[data-l="${ln.pli}"][data-w="${w.wi}"]`); if(el){ el.classList.add('lit'); el.scrollIntoView({block:'nearest'}); } }
 
 /* --- beats --- */
 function tapeIcon(col){ return `<svg class="tape" viewBox="0 0 56 30"><rect x="1" y="1" width="54" height="28" rx="4" fill="${col}" stroke="${D}" stroke-width="2"/><rect x="12" y="9" width="32" height="12" rx="6" fill="#FFF4DE" stroke="${D}" stroke-width="2"/><circle cx="20" cy="15" r="3" fill="${D}"/><circle cx="36" cy="15" r="3" fill="${D}"/></svg>`; }
@@ -668,8 +684,11 @@ const ACT={
   voice(el,d){ S.voice=d.v; save(); SFX.tap(); render(); },
   guide(){ S.guide=!S.guide; save(); render(); },
   cam(){ S.cam=!S.cam; save(); render(); toast(S.cam?'Your face goes in the video':'No camera in the video'); },
-  playSong(){ const sg=song(); if(PB.on||PB.plan){ stopAll(); playQueue=[]; render(); return; }
-    try{ if(S.voice!=='me') speechSynthesis.speak(new SpeechSynthesisUtterance('')); }catch(e){} // wakes iPhone speech inside the tap
+  async listen(){ const sg=song(); if(PB.on||PB.plan){ stopAll(); render(); return; } if(!lineCount(sg)){ toast('Tap some words first'); return; }
+    const b=$('#listenBtn'); if(b) b.disabled=true; await readyAudio(); if(screen!=='write') return;
+    playSong(sg,{voice:S.voice==='me'?'rap':S.voice,onEnd:()=>{ SFX.chime(); render(); }}); render(); },
+  async playSong(){ const sg=song(); if(PB.on||PB.plan){ stopAll(); playQueue=[]; render(); return; }
+    await readyAudio(); if(screen!=='sing') return;
     playSong(sg,{onEnd:()=>{ SFX.fanfare(); confetti(120); if(!sg.sung){ sg.sung=true; touch(sg); addStars(1,'Song sung!'); } award('sing'); render(); if(playQueue.length) playNextInQueue(); }}); render(); },
   recStart(){ startRecording(); },
   recStop(){ stopRecording(); },

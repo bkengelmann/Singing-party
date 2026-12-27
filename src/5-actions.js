@@ -72,8 +72,11 @@ const ACT={
   voice(el,d){ S.voice=d.v; save(); SFX.tap(); render(); },
   guide(){ S.guide=!S.guide; save(); render(); },
   cam(){ S.cam=!S.cam; save(); render(); toast(S.cam?'Your face goes in the video':'No camera in the video'); },
-  playSong(){ const sg=song(); if(PB.on||PB.plan){ stopAll(); playQueue=[]; render(); return; }
-    try{ if(S.voice!=='me') speechSynthesis.speak(new SpeechSynthesisUtterance('')); }catch(e){} // wakes iPhone speech inside the tap
+  async listen(){ const sg=song(); if(PB.on||PB.plan){ stopAll(); render(); return; } if(!lineCount(sg)){ toast('Tap some words first'); return; }
+    const b=$('#listenBtn'); if(b) b.disabled=true; await readyAudio(); if(screen!=='write') return;
+    playSong(sg,{voice:S.voice==='me'?'rap':S.voice,onEnd:()=>{ SFX.chime(); render(); }}); render(); },
+  async playSong(){ const sg=song(); if(PB.on||PB.plan){ stopAll(); playQueue=[]; render(); return; }
+    await readyAudio(); if(screen!=='sing') return;
     playSong(sg,{onEnd:()=>{ SFX.fanfare(); confetti(120); if(!sg.sung){ sg.sung=true; touch(sg); addStars(1,'Song sung!'); } award('sing'); render(); if(playQueue.length) playNextInQueue(); }}); render(); },
   recStart(){ startRecording(); },
   recStop(){ stopRecording(); },

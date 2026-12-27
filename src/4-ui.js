@@ -2,7 +2,7 @@
 const stage=$('#stage'), panel=$('#panel');
 let screen='home', ed={sel:0,line:0,tab:'Start',rhyme:null,ret:'write'}, playQueue=[];
 const TITLES={home:['Write. Sing. Record.','Singing Party'],write:['Write a song',null],beats:['Pick a beat','Beats'],sing:['Sing along',null],book:['Your songs','Songbook'],albums:['Your records','Albums'],stars:['Your stars','Gold records']};
-function go(name,opts){ opts=opts||{}; if(REC.on) return; if(screen==='beats'&&name!=='beats') stopAll(); if(screen==='sing'&&name!=='sing'){ stopAll(); playQueue=[]; }
+function go(name,opts){ opts=opts||{}; if(REC.on) return; if(name!==screen&&(PB.on||PB.plan)) stopAll(); if(screen==='sing'&&name!=='sing') playQueue=[];
   screen=name; Object.assign(ed,opts); closeModal(); render(); }
 function render(){
   const t=TITLES[screen]||TITLES.home, sg=song();
@@ -41,18 +41,19 @@ function rhymeTarget(p){ if(ed.rhyme) return ed.rhyme; for(let i=ed.line-1;i>=0;
   return null; }
 R.write=function(){
   const sg=song(); if(!sg){ go('home'); return; }
-  const labels=orderLabels(sg), p=curPart(sg); curLine(p);
+  const labels=orderLabels(sg), p=curPart(sg), listening=!!PB.plan; curLine(p);
   const chips=sg.order.map((id,i)=>{ const q=partById(sg,id); const rep=q.type==='chorus'&&sg.order.indexOf(id)!==i; return `<button class="chip ${q.type} ${i===ed.sel?'sel':''}" data-act="selPart" data-v="${i}">${labels[i]}${rep?'<span class="rep">again</span>':''}</button>`; }).join('');
   const lines=p.lines.map((l,li)=>`<div class="line ${li===ed.line?'cur':''}" data-act="selLine" data-v="${li}">${l.length?l.map((w,wi)=>`<button class="w" data-act="wordPop" data-l="${li}" data-w="${wi}">${esc(w)}</button>`).join(''):`<span class="ph">${li===ed.line?'Tap words below…':''}</span>`}</div>`).join('');
   stage.innerHTML=`<div class="strip">${chips}<button class="chip add" data-act="addPartMenu">${ICONS.plus.replace('<svg','<svg width="18" height="18"')}Part</button></div>
-    <div class="sheet"><div class="head"><button class="title" data-act="rename">${esc(sg.title)}</button><span class="pill ${p.type}">${labels[ed.sel]}</span><button class="dots" data-act="partMenu" aria-label="Part options">⋯</button></div>
+    <div class="sheet"><div class="head"><span class="pill ${p.type}">${labels[ed.sel]}</span><button class="title" data-act="rename">${esc(sg.title)}</button><button class="beatbtn" data-act="goto" data-v="beats" data-ret="write">${ICONS.note}${esc(BEATS[sg.beat].name)}</button><button class="dots" data-act="partMenu" aria-label="Part options">⋯</button></div>
     <div class="lines" id="lines">${lines}</div></div>`;
   const tabs=['Type','Rhymes',...BANKS.map(b=>b[0])];
   panel.className='panel write';
   panel.innerHTML=`<div class="tabs" id="tabs">${tabs.map(t=>`<button class="btn ${ed.tab===t?'on':''}" data-act="tab" data-v="${t}">${t==='Rhymes'?'Rhymes ★':t==='Type'?'⌨ Type':t}</button>`).join('')}</div>
     <div class="wordarea" id="wordarea"></div>
     <div class="actions"><button class="btn" data-act="erase">Erase</button><button class="btn" data-act="newLine">New line</button>
-    <button class="btn teal" data-act="goto" data-v="beats" data-ret="write">${ICONS.note}${esc(BEATS[sg.beat].name)}</button><button class="btn go" data-act="goto" data-v="sing">${ICONS.mic}Sing it!</button></div>`;
+    <button class="btn ${listening?'':'sun'}" data-act="listen" id="listenBtn">${listening?ICONS.stop+'Stop':ICONS.play+'Listen'}</button><button class="btn go" data-act="goto" data-v="sing">${ICONS.mic}Sing it!</button></div>`;
+  if(listening&&!FOLLOW.raf) followWords();
   renderWords();
   const L=$('#lines'), cur=L&&L.querySelector('.line.cur'); if(cur) cur.scrollIntoView({block:'nearest'});
   const tb=$('#tabs .on'); if(tb) tb.scrollIntoView({inline:'nearest',block:'nearest'});
@@ -76,6 +77,15 @@ function addWords(list,fromRhyme){ const sg=song(), p=curPart(sg); let L=curLine
   list.forEach(w=>{ if(L.length>=12){ p.lines.splice(ed.line+1,0,[]); ed.line++; L=p.lines[ed.line]; } L.push(w); });
   ed.rhyme=null; touch(sg); SFX.pop(); render();
   award('firstword'); if(p.type==='chorus') award('chorus'); if(fromRhyme) award('rhyme'); }
+
+/* listen while writing: the sheet follows the words as they are read */
+const FOLLOW={raf:0,key:''};
+function followWords(){ FOLLOW.raf=0; const plan=PB.plan; if(screen!=='write'||!plan||!AC){ document.querySelectorAll('.w.lit').forEach(x=>x.classList.remove('lit')); FOLLOW.key=''; return; }
+  FOLLOW.raf=requestAnimationFrame(followWords); const now=AC.currentTime; let w=null; for(const x of plan.words){ if(x.t-.03<=now) w=x; else break; }
+  if(!w) return; const ln=plan.lines[w.li]; if(now>ln.t+ln.dur) { document.querySelectorAll('.w.lit').forEach(x=>x.classList.remove('lit')); return; }
+  if(ln.oi!==ed.sel||ln.pli!==ed.line){ ed.sel=ln.oi; ed.line=ln.pli; ed.rhyme=null; cancelAnimationFrame(FOLLOW.raf); FOLLOW.raf=0; render(); return; }
+  const key=w.li+':'+w.wi; if(key===FOLLOW.key) return; FOLLOW.key=key;
+  document.querySelectorAll('.w.lit').forEach(x=>x.classList.remove('lit')); const el=document.querySelector(`.w[data-l="${ln.pli}"][data-w="${w.wi}"]`); if(el){ el.classList.add('lit'); el.scrollIntoView({block:'nearest'}); } }
 
 /* --- beats --- */
 function tapeIcon(col){ return `<svg class="tape" viewBox="0 0 56 30"><rect x="1" y="1" width="54" height="28" rx="4" fill="${col}" stroke="${D}" stroke-width="2"/><rect x="12" y="9" width="32" height="12" rx="6" fill="#FFF4DE" stroke="${D}" stroke-width="2"/><circle cx="20" cy="15" r="3" fill="${D}"/><circle cx="36" cy="15" r="3" fill="${D}"/></svg>`; }
