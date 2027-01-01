@@ -1,7 +1,7 @@
 'use strict';
-/* Singing Party v1.5.0 — standalone song writing game.
+/* Singing Party v1.5.1 — standalone song writing game.
    Files: index.html (look), app.js (built from src/*.js by build.sh). */
-const VERSION='1.5.0';
+const VERSION='1.5.1';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Math.random().toString(36).slice(2,8)+Date.now().toString(36).slice(-5);
@@ -683,7 +683,11 @@ function blip(f,d,type,v,delay){ if(!audio()||!S.sound) return; const t=AC.curre
 const SFX={ pop(){ blip(660,.08,'triangle',.12); blip(990,.06,'sine',.06,.03); }, tap(){ blip(440,.06,'triangle',.08); },
   chime(){ [784,988,1175].forEach((f,i)=>blip(f,.3,'sine',.09,i*.07)); }, fanfare(){ [523,659,784,1047].forEach((f,i)=>blip(f,.35,'triangle',.1,i*.1)); } };
 function toast(t,star){ const d=document.createElement('div'); d.className='toast'; d.innerHTML=(star?ICONS.star:'')+esc(t); document.body.appendChild(d); setTimeout(()=>d.remove(),2500); }
-function modal(html){ $('#modalHost').innerHTML=`<div class="modal" id="modal"><div class="card">${html}</div></div>`; }
+function modal(html){ $('#modalHost').innerHTML=`<div class="modal" id="modal"><div class="card">${html}</div></div>`;
+  /* Go/Enter on the keyboard presses the dialog's main button (song and album names) */
+  $('#modalHost').querySelectorAll('input[type=text]').forEach(i=>i.setAttribute('enterkeyhint','done'));
+}
+$('#modalHost').addEventListener('keydown',e=>{ if(e.key!=='Enter'||!e.target.matches('#titleIn,#albumIn')) return; const b=$('#modalHost .btn.go'); if(b){ e.preventDefault(); e.target.blur(); b.click(); } });
 function closeModal(){ $('#modalHost').innerHTML=''; }
 function addStars(n,msg){ S.stars+=n; save(); const b=$('#starBtn'); $('#starN').textContent=S.stars; b.classList.remove('bump'); void b.offsetWidth; b.classList.add('bump');
   toast(`${msg} +${n}`,true); SFX.chime(); confetti(60);

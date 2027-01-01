@@ -14,7 +14,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Bungee&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Bungee&display=swap" media="print" onload="this.media='all'"><noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Bungee&display=swap"></noscript>
 <style>
 /* Singing Party: mixtape look. Espresso ink, tape-label cream, 70s tomato / tangerine / mustard stripes, deep teal felt. */
 :root{
@@ -48,7 +48,7 @@ input{font-family:inherit;font-size:18px;-webkit-user-select:text;user-select:te
   padding:calc(env(safe-area-inset-top,0px) + 8px) max(14px,env(safe-area-inset-right,0px)) 8px max(14px,env(safe-area-inset-left,0px))}
 .stripe{height:12px;flex:none;background:linear-gradient(var(--tomato) 0 33.3%,var(--tang) 33.3% 66.6%,var(--mustard) 66.6%);border-bottom:2px solid var(--ink)}
 .ttl{flex:1;min-width:0;line-height:1.05}
-.ttl h1{margin:0;font-family:var(--disp);font-weight:400;font-size:clamp(18px,5.6vw,24px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:.5px}
+.ttl h1{margin:0;font-family:var(--disp);font-weight:400;font-size:clamp(16px,4.9vw,24px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:.5px}
 .ttl .sub{display:block;font-size:12px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:var(--mint)}
 .stars{display:flex;align-items:center;gap:4px;height:42px;padding:0 12px 0 8px;border-radius:12px;border:3px solid var(--ink);background:var(--mustard);color:var(--ink);font-size:20px;font-weight:800;flex:none;box-shadow:0 3px 0 var(--ink)}
 .stars svg{width:24px;height:24px}
@@ -149,7 +149,8 @@ input{font-family:inherit;font-size:18px;-webkit-user-select:text;user-select:te
 .beat .bs{font-size:14px;font-weight:700;opacity:.8}
 .beat .tape{position:absolute;right:8px;bottom:8px;width:56px;height:30px}
 .beat.cur{outline:4px solid var(--tomato);outline-offset:2px}
-.beat .lk{position:absolute;inset:0;display:grid;place-items:center;background:rgba(43,29,22,.55);color:#fff;font-weight:800;font-size:18px}
+.beat .lk{position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:flex-start;gap:6px;padding:0 0 10px 10px;background:rgba(43,29,22,.55);color:#fff;font-weight:800;font-size:17px}
+.beat .lk svg{width:18px;height:18px;flex:none}
 
 /* lists */
 .list{display:flex;flex-direction:column;gap:12px}
@@ -233,6 +234,6 @@ input{font-family:inherit;font-size:18px;-webkit-user-select:text;user-select:te
 </div>
 <div id="modalHost"></div>
 <canvas id="fx"></canvas>
-<script src="app.js?v=1.5.0"></script>
+<script src="app.js?v=1.5.1"></script>
 </body>
 </html>
